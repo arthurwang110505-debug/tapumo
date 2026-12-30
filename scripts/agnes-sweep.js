@@ -65,24 +65,32 @@ function sample(png, edge, quality) {
 }
 
 // A picture of the whole screen, for the size and the time a real request
-// costs. The fixture is stretched over the display and then brought down to
-// the edge, which is the same path a real screen takes.
+// costs. The fixture is made big enough to cover the display, cut to the
+// shape of the display and then brought down to the edge, which is the path a
+// real screen takes.
 function screenShot(png, edge, quality) {
-  const display = screen?.getPrimaryDisplay()?.size || {
+  const display = screen?.getPrimaryDisplay?.()?.size || {
     width: 2560,
     height: 1440,
   };
   const img = nativeImage.createFromBuffer(png);
-  const full = img.resize(
-    display.width >= display.height
-      ? { width: display.width }
-      : { height: display.height },
-  );
-  const { width, height } = full.getSize();
+  const { width, height } = img.getSize();
+  const scale = Math.max(display.width / width, display.height / height);
+  const wide = img.resize({ width: Math.round(width * scale) });
+  const cut = wide.getSize();
+  const cropped = wide.crop({
+    x: Math.max(0, Math.floor((cut.width - display.width) / 2)),
+    y: Math.max(0, Math.floor((cut.height - display.height) / 2)),
+    width: Math.min(display.width, cut.width),
+    height: Math.min(display.height, cut.height),
+  });
+  const size = cropped.getSize();
   const scaled =
-    Math.max(width, height) > edge
-      ? full.resize(width >= height ? { width: edge } : { height: edge })
-      : full;
+    Math.max(size.width, size.height) > edge
+      ? cropped.resize(
+          size.width >= size.height ? { width: edge } : { height: edge },
+        )
+      : cropped;
   return scaled.toJPEG(quality);
 }
 
@@ -159,6 +167,8 @@ async function main() {
   if (!key) throw Error("Set AGNES_API_KEY to the key of the service.");
   if (!nativeImage)
     throw Error("Run this with scripts/start.js, under Electron.");
+  // The size of the display is only known once the app is ready.
+  await electron.app.whenReady();
   fs.writeFileSync(out, "");
   for (const { edge, quality } of sizes) {
     // One request that is not measured, so the first measured one does not
