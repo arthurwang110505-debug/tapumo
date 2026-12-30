@@ -1,5 +1,6 @@
 const { conversation } = require("./conversation");
 const { Speech, noTranscript } = require("./speech");
+const trace = require("./trace");
 const { readMessage, IncompleteResponseError } = require("./chat-stream");
 const { quickInstructions: instructions } = require("./realtime");
 const {
@@ -97,11 +98,16 @@ class ChatCompletions {
     const endpoint = this.constructor.endpoint ?? this.endpoint;
     const turn = pending?.controller ?? new AbortController();
     this.turn = turn;
+    // One id for the whole request, so a trace file can be read turn by turn.
+    const turnId = trace.id();
+    const whole = trace.phase("turn", { turn: turnId });
     try {
       if (audio && this.speech.recognize) {
         this.arm();
         this.status("Transcribing locally…");
+        const heard = trace.phase("transcript", { turn: turnId });
         text = await this.speech.transcript(audio, turn.signal, pending);
+        heard();
         if (turn.signal.aborted) return;
         if (!text) return noTranscript(this, pending);
         this.partial?.(text);
@@ -156,7 +162,11 @@ class ChatCompletions {
         if (i !== correctionRound) this.arm();
         if (!dialogue && i !== correctionRound) {
           this.status("Looking…");
+          const looking = trace.phase("capture", { turn: turnId });
           const shot = await view.read(() => !turn.signal.aborted, box);
+          // The length of the picture, so a bigger one can be seen in the
+          // trace next to the time it took.
+          looking({ bytes: shot?.image?.length ?? 0 });
           if (turn.signal.aborted) return;
           const { image: url, hint, prompt: mode } = shot;
           const content = [
@@ -176,6 +186,13 @@ class ChatCompletions {
           turn.signal,
           AbortSignal.timeout(90000),
         ]);
+        // The clock starts here, so the first word and the first tool call can
+        // be told apart from the time the model took to answer.
+        const asked = performance.now();
+        const sent = trace.phase("request", { turn: turnId });
+        // The size of the body is part of the wait: the picture has to be
+        // sent, and the model reads it before it answers.
+        const body = JSON.stringify(this.payload(messages, dialogue));
         const res = await this.request(endpoint, {
           method: "POST",
           redirect: "error",
@@ -185,10 +202,12 @@ class ChatCompletions {
             "Content-Type": "application/json",
             ...this.constructor.headers,
           },
-          body: JSON.stringify(this.payload(messages, dialogue)),
+          body,
         }).catch((e) => {
+          sent({ failed: true, bytes: body.length });
           throw Error(this.failure(e));
         });
+        sent({ bytes: body.length });
         if (!res.ok)
           throw Error(
             {
@@ -202,14 +221,27 @@ class ChatCompletions {
                 // From 500 on it's the server that failed, not the request.
                 (res.status < 500 ? ". Check model availability." : "."),
           );
+        let spoken = false;
+        const answered = trace.phase("answer", { turn: turnId });
         const message = await this.read(
           res,
           requestSignal,
           (partial) => {
+            if (!spoken) {
+              spoken = true;
+              trace.write("first.word", {
+                turn: turnId,
+                ms: Math.round(performance.now() - asked),
+              });
+            }
             if (!turn.signal.aborted) this.status(partial);
           },
           label,
         );
+        answered({
+          tool: !!message?.tool_calls?.length,
+          since: Math.round(performance.now() - asked),
+        });
         if (turn.signal.aborted) return;
         if (!message) throw Error("No response from " + label + ".");
         if (!message.tool_calls?.length) {
@@ -264,9 +296,11 @@ class ChatCompletions {
           continue;
         }
         box = next.box;
+        const acting = trace.phase("act", { turn: turnId });
         const result = box
           ? "Read only. No input sent."
           : await view.act(next.steps);
+        acting();
         if (turn.signal.aborted) return;
         messages.at(-1).content.splice(1);
         messages.push(message, {
@@ -283,6 +317,8 @@ class ChatCompletions {
           ? this.failure(e)
           : e.message,
       );
+    } finally {
+      whole();
     }
   }
   // Services with another request format replace these two.

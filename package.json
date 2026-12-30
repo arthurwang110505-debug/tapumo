@@ -16,6 +16,7 @@
     "whisper": "node scripts/whisper.js",
     "test:whisper": "node scripts/check-whisper.js",
     "test:llama": "node scripts/check-llama.js",
+    "bench:agnes": "node scripts/start.js scripts/agnes-sweep.js",
     "bench:desktop": "node scripts/desktop-bench.js",
     "bench:desktop:window": "node scripts/run-window.js desktop-bench-window",
     "bench:scroll": "node scripts/run-window.js check-scroll-pictures",

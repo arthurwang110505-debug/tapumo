@@ -15,12 +15,18 @@ Run `npm run results` from the project root. No API calls or model downloads. Ea
 
 I tried resizing each image and saving it as a JPEG at quality 78. Each run made seven separate requests. The tests ran at different times on a working Mac. These results don’t isolate the cost of resizing.
 
-| Model | Long edge | Median | Corrected hits |
-| --- | ---: | ---: | ---: |
-| [Qwen3-VL 2B](qwen-2b-480.jsonl) | 480 | 1,919 ms | 6/7 |
-| [Qwen3-VL 2B](qwen-2b-640.jsonl) | 640 | 2,023 ms | 7/7 |
-| [Qwen3-VL 4B](qwen-4b-480.jsonl) | 480 | 3,130 ms | 7/7 |
-| [Qwen3-VL 4B](qwen-4b-640.jsonl) | 640 | 2,867 ms | 7/7 |
-| [Qwen4 35B-A3B, 10 GB Memory Saver](studio-qwen4-saver.jsonl) | 640 | 16,149 ms | 7/7 |
+| Model                                                         | Long edge |    Median | Corrected hits |
+| ------------------------------------------------------------- | --------: | --------: | -------------: |
+| [Qwen3-VL 2B](qwen-2b-480.jsonl)                              |       480 |  1,919 ms |            6/7 |
+| [Qwen3-VL 2B](qwen-2b-640.jsonl)                              |       640 |  2,023 ms |            7/7 |
+| [Qwen3-VL 4B](qwen-4b-480.jsonl)                              |       480 |  3,130 ms |            7/7 |
+| [Qwen3-VL 4B](qwen-4b-640.jsonl)                              |       640 |  2,867 ms |            7/7 |
+| [Qwen4 35B-A3B, 10 GB Memory Saver](studio-qwen4-saver.jsonl) |       640 | 16,149 ms |            7/7 |
 
 The 2B model at 480 pixels didn’t give a usable point for **Skip for now**. I included that attempt in both the timing and the score. A separate fully loaded Studio run lost its connection during warm-up, before any valid point. It has no timing in the table.
+
+## A cloud service at several sizes
+
+`npm run bench:agnes` sends the same seven fixtures to Agnes AI at several sizes and writes [agnes-resolution.jsonl](agnes-resolution.jsonl). Each line has the edge, the JPEG quality, the number of bytes, the point the model chose, whether it was inside the target, and the time to the first line, to the first word and to the finished answer. Lines with `"screen":"full"` are a whole screen at that size.
+
+The file is written by the run, so it is only here after somebody has run the sweep with a key. [How to read it and how to use a smaller picture](../agnes-latency.md).

@@ -34,6 +34,7 @@ Tapumo is an independent project maintained at [arthurwang110505-debug/tapumo](h
 - [Where the milliseconds go in Opensky](https://saadkamal.github.io/opensky/inside-opensky/) — Architecture, local and hosted latency, live streaming and interactive pointing results.
 - [Local setup](https://github.com/arthurwang110505-debug/tapumo/blob/main/docs/local.md) — Ollama, MonstarX Studio, Whisper and MiniCPM Live.
 - [Latency results and methodology](https://github.com/arthurwang110505-debug/tapumo/blob/main/docs/latency.md)
+- [Making a cloud model faster](https://github.com/arthurwang110505-debug/tapumo/blob/main/docs/agnes-latency.md) — Trace one request to see where the wait is, sweep the size of the screen picture against a real service, and use a smaller picture when the measurement says so.
 - [API cost estimates](https://github.com/arthurwang110505-debug/tapumo/blob/main/docs/costs.md)
 - [Linux setup for X11, Omarchy and GNOME on Wayland](https://github.com/arthurwang110505-debug/tapumo/blob/main/docs/linux.md)
 - [Security and privacy](https://github.com/arthurwang110505-debug/tapumo/blob/main/SECURITY.md)

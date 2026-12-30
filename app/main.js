@@ -62,6 +62,8 @@ const { Vercel, CustomGateway, gatewayModels } = require("./vercel");
 const { DeepSeek, deepseekModels } = require("./deepseek");
 const { Groq, groqModels } = require("./groq");
 const { Agnes, agnesModels } = require("./agnes");
+const tracing = require("./trace");
+const { screenSize } = require("./screen-size");
 const {
   ready,
   whisperReady,
@@ -2141,9 +2143,10 @@ async function takeMedia(kind, arg) {
 }
 async function captureMedia(kind, arg) {
   if (driver.gnome && kind === "record") shared();
+  const size = screenSize(config);
   if (compositor && kind !== "record") {
     const img = await capture();
-    if (kind === "zoom") return compositorDetail(img, arg);
+    if (kind === "zoom") return compositorDetail(img, arg, size);
     const { width, height } = img.getSize();
     if (kind === "crop") {
       const x = Math.floor((width * arg.x) / 1000),
@@ -2157,7 +2160,7 @@ async function captureMedia(kind, arg) {
         })
         .toDataURL();
     }
-    return jpeg(img);
+    return jpeg(img, size.quality, size.edge);
   }
   return new Promise((resolve, reject) => {
     const id = ++requestId;
@@ -2177,6 +2180,8 @@ async function captureMedia(kind, arg) {
       arg,
       windowOnly: windowOnly.active,
       fresh: driver.gnome && kind === "record",
+      edge: size.edge,
+      quality: size.quality,
     });
   });
 }
@@ -3098,6 +3103,8 @@ function connect() {
     custom: CustomGateway,
   }[mode];
   let settled;
+  // The tree of the screen, read while the picture was taken.
+  let screenTree = null;
   // Only when a request is on its way. While somebody is still talking, the
   // bar stays, with Stop in reach.
   function prepare() {
@@ -3193,8 +3200,15 @@ function connect() {
       return inPlace(() => runWorkflow(text, true));
     },
     controlRefs: config.shareControls === true,
-    observe: (frame, share = true) =>
-      guard.observe(frame, share && config.shareControls === true),
+    observe: (frame, share = true) => {
+      // The tree that was read while the picture was taken belongs to this
+      // observation. It is never used for another one.
+      const peeked = screenTree;
+      screenTree = null;
+      return guard.observe(frame, share && config.shareControls === true, {
+        peeked,
+      });
+    },
     bind: (frame) =>
       bindScreen(frame, {
         display: left.pictures.includes(frame) ? left.display : shared(),
@@ -3277,6 +3291,7 @@ function connect() {
     displayVersion: () => displayVersion,
     frame: async (background = false, working = false) => {
       const token = epoch;
+      const total = tracing.phase("capture.total");
       // A live conversation follows the person too, but only between requests.
       if (background !== true) await followScreen();
       else if (!working && idleDisplay()) await followScreen({ idle: true });
@@ -3289,11 +3304,15 @@ function connect() {
         if (token !== epoch || reviewing()) return "";
         prepare();
       }
+      // The screen has to settle before it is read. How long that takes is
+      // part of the wait the person feels, so it is measured on its own.
+      const waiting = tracing.phase("capture.wait");
       await settled;
       if (background !== true) {
         await voiceHandoff;
         await rested();
       }
+      waiting();
       if (token !== epoch || reviewing()) return "";
       const count = reviewCount();
       countInput();
@@ -3306,13 +3325,19 @@ function connect() {
         !windowOnly.active
       )
         phase = working ? "request" : "listening";
+      // The names of the buttons are read while the picture is taken, so the
+      // answer waits for one of them and not for both.
+      screenTree = guard.peek();
       // A picture from a moment ago comes with the counts from back then.
+      const pixels = tracing.phase("capture.pixels");
       const { frame, hands } = (!windowOnly.active &&
         background !== true &&
         guard.takeFrame()) || {
         hands: guard.hands(),
         frame: await media("frame", phase),
       };
+      pixels();
+      total();
       if (version !== displayVersion) return "";
       if (token === epoch && (background !== true || working))
         guard.saw(frame, hands);
@@ -4085,6 +4110,12 @@ else
     if (!waylandOnly) login.repair();
     locale = language(app.getPreferredSystemLanguages()[0] || app.getLocale());
     configPath = path.join(app.getPath("userData"), "preferences.json");
+    // A trace file belongs beside the settings, where it is easy to find.
+    if (process.env.TAPUMO_TRACE === "1")
+      process.env.TAPUMO_TRACE = path.join(
+        app.getPath("userData"),
+        "trace.jsonl",
+      );
     if (driver.gnome) {
       const file = path.join(app.getPath("userData"), "gnome-session");
       driver.portal.token = {

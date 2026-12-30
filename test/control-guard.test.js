@@ -144,6 +144,23 @@ test("local detection starts with no wait for the helper, labels are optional", 
   release(view(button));
   assert.equal(await stale, "");
 });
+test("the tree read while the picture was taken is used, and the screen is read once", async () => {
+  let reads = 0;
+  const { guard } = setup({
+    snapshot: () => {
+      reads++;
+      return view(button);
+    },
+  });
+  const peeked = guard.peek();
+  const hint = await guard.observe("before", true, { peeked });
+  assert.match(hint, /Search/);
+  assert.equal(reads, 1);
+  // Without one, the observation reads the screen itself, and only once.
+  const again = await guard.observe("before", true);
+  assert.match(again, /Search/);
+  assert.equal(reads, 2);
+});
 test("exact local pointing rechecks identity and never presses a button", async () => {
   const { guard, events } = setup();
   assert.equal(await guard.point("Point to the search button."), true);

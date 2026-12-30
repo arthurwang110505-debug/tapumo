@@ -25,27 +25,43 @@ function detailRect(width, height, { x, y, w, h }) {
   };
 }
 
-function drawScreen(canvas, source, rect, detail = false) {
+// The size of the picture is chosen by the caller, so a smaller picture can
+// be tried without changing anything else. The quality is a number out of a
+// hundred, like the one Electron's JPEG encoder uses.
+function drawScreen(canvas, source, rect, quality = 78, edge = 1440) {
   const { x, y, width, height } = rect;
-  const scale = Math.min(1, 1440 / Math.max(width, height));
+  const scale = Math.min(1, edge / Math.max(width, height));
   const w = Math.max(1, Math.round(width * scale));
   const h = Math.max(1, Math.round(height * scale));
   if (canvas.width !== w) canvas.width = w;
   if (canvas.height !== h) canvas.height = h;
   canvas.getContext("2d").drawImage(source, x, y, width, height, 0, 0, w, h);
-  return canvas.toDataURL("image/jpeg", detail ? 0.92 : 0.78);
+  return canvas.toDataURL("image/jpeg", quality / 100);
 }
 
 // Freeze just this frame while encoding both images. Only the close-up goes
 // to the model. The overview stays local for focus and later click checks.
-function detailSample(canvas, video, box) {
+function detailSample(canvas, video, box, size = {}) {
   const sample = new VideoFrame(video, { timestamp: 0 });
   try {
     const { displayWidth: width, displayHeight: height } = sample;
     const { rect, region } = detailRect(width, height, box);
+    const { quality = 78, edge = 1440, detail = 92 } = size;
     return {
-      frame: drawScreen(canvas, sample, { x: 0, y: 0, width, height }),
-      image: drawScreen(document.createElement("canvas"), sample, rect, true),
+      frame: drawScreen(
+        canvas,
+        sample,
+        { x: 0, y: 0, width, height },
+        quality,
+        edge,
+      ),
+      image: drawScreen(
+        document.createElement("canvas"),
+        sample,
+        rect,
+        detail,
+        edge,
+      ),
       region,
     };
   } finally {

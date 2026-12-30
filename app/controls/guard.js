@@ -10,6 +10,7 @@ const {
 const { referenceStep, usesReference } = require("../commands");
 const { unsupported } = require("../window-only");
 const { cost, needsHand } = require("./cost");
+const trace = require("../trace");
 
 const uncertain =
   "No visible change. Inspect the next image. Do not repeat this input or assume it worked.";
@@ -316,6 +317,14 @@ class Guard {
       strokes: this.strokes() ?? null,
     };
   }
+  // Read the screen now, so the tree is ready when the picture is. The next
+  // observation uses this one, so the screen is read once and not twice. It
+  // is the same read the observation would have made, a moment earlier.
+  peek() {
+    const promise = this.map({ named: false });
+    promise.catch(() => {});
+    return promise;
+  }
   // A local name search must be able to rule out a second match. Only the
   // kind of search, never the requested words, goes to the desktop helper.
   map({ at = this.backgroundAnchor, named = false } = {}) {
@@ -337,7 +346,9 @@ class Guard {
         await this.scope.verify();
         signal.throwIfAborted();
       }
+      const reading = trace.phase("access.map", { named: !!named });
       const found = await this.access.run("snapshot", { at, named });
+      reading();
       if (
         signal.aborted ||
         (this.scope?.active && !(await this.scope.snapshot(found)))
@@ -530,7 +541,7 @@ class Guard {
   }
   // Start a read only for a command, never for idle live video. Without
   // permission to share labels, model inference starts without waiting for it.
-  async observe(frame, share = false, { named = false } = {}) {
+  async observe(frame, share = false, { named = false, peeked = null } = {}) {
     this.capture = null;
     if (!frame) {
       this.observation = null;
@@ -559,7 +570,9 @@ class Guard {
     }
     const current = (this.observation = {
       frame,
-      map: this.map({ named }),
+      // A tree that was read while the picture was taken is the same read,
+      // only a moment earlier. Use it, and do not read the screen twice.
+      map: peeked ?? this.map({ named }),
       focus: this.sights.get(frame) ?? null,
       at: frame === this.newest ? this.newestAt : null,
     });
